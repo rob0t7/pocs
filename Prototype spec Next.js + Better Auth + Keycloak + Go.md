@@ -11,7 +11,7 @@ The prototype proves one thing end to end: a user signs in through Keycloak, and
 In scope:
 
 - Sign-in through the `admin-ui` Keycloak client, sent straight to the upstream identity provider with `kc_idp_hint`.
-- A Postgres session store, run with Podman Compose, holding Better Auth’s `user`, `session` and `account` tables only.
+- A Postgres session store, run with Podman Compose, holding Better Auth’s `user`, `session`, `account` and `verification` tables only.
 - Configurable session idle and maximum lifetimes.
 - Protected pages, with an optimistic cookie check in the proxy (middleware) and a real session check on the server.
 - All four `/accounts` endpoints called from a Server Component, Server Actions and a client component (through a `/api/go/*` proxy route).
@@ -41,7 +41,7 @@ The browser only ever holds a Better Auth session cookie. Better Auth keeps Keyc
 | Auth library | `better-auth` 1.4 or later, exact version pinned | Uses the Generic OAuth plugin’s `keycloak()` helper |
 | Session store | Postgres 16 via Podman Compose, `pg` driver | Holds Better Auth tables only |
 | Identity provider | Keycloak at `https://keycloak.example.com`, realm `Example` | Brokers the upstream OIDC provider |
-| UI client | `admin-ui` | Already configured |
+| UI client | `admin-ui` | Confidential client with PKCE S256; see Configuration |
 | API | Existing Go service, client `admin-api` | Already validates Keycloak access tokens and their `aud` |
 | Logout token checks | `jose` | Verifies Keycloak’s back-channel logout tokens |
 | Server-only guard | `server-only` package | Keeps token code out of client bundles |
@@ -76,6 +76,13 @@ compose.yaml                      # Postgres for the session store (Podman Compo
 
 Both Keycloak clients already exist in the `Example` realm, so nothing is created; the table lists what to check on `admin-ui`. Values assume local development on `http://127.0.0.1:3000`.
 
+The app uses `admin-ui` as a confidential client with PKCE: Better Auth sends the client secret on the token request and a PKCE S256 challenge on every sign-in (Better Auth turns PKCE on by default).
+
+Client authentication was turned on for `admin-ui` on Dec 17, 2026; a token request without the secret now gets `unauthorized_client`. `go-api/scripts/keycloak-setup.sh` sets the client up as public, because the Go team’s `cmd/token` tool and Bruno collection sign in through it with no secret. So:
+
+- `cmd/token` and the Bruno collection fail until they send the secret too.
+- Running `keycloak-setup.sh` again makes the client public again and sets its redirect URIs back to `http://127.0.0.1:8765/callback` only, which removes the app’s URIs. Agree with the Go team before either change, or update the script to match.
+
 Settings to verify on `admin-ui`:
 
 | Setting | Expected value |
@@ -86,7 +93,8 @@ Settings to verify on `admin-ui`:
 | Valid post-logout redirect URIs | Includes `http://127.0.0.1:3000/*` |
 | Web origins | Includes `http://127.0.0.1:3000` |
 | PKCE method | S256 |
-| Access token audience | Contains `admin-api` |
+| Client scopes | `admin-api` assigned as an Optional scope |
+| Access token audience | Contains `admin-api` when the app asks for the `admin-api` scope; without it Go answers 401 |
 | Revoke Refresh Token (rotation) | Off |
 | Backchannel logout URL (optional) | `https://<app host reachable from Keycloak>/api/backchannel-logout` |
 | Backchannel logout session required (optional) | On |
@@ -107,7 +115,7 @@ Environment variables (`.env.local`):
 | `KEYCLOAK_ISSUER` | `https://keycloak.example.com/realms/Example` | Better Auth, logout token checks |
 | `KEYCLOAK_CLIENT_ID` | `admin-ui` | Better Auth, logout token checks |
 | `KEYCLOAK_CLIENT_SECRET` | From the client’s Credentials tab | Better Auth |
-| `KEYCLOAK_IDP_HINT` | `corp-idp` (confirm the alias in the realm) | Better Auth `kc_idp_hint` |
+| `KEYCLOAK_IDP_HINT` | `corp-idp` (the alias of the realm’s “Corporate SSO” identity provider) | Better Auth `kc_idp_hint` |
 | `GO_API_URL` | The Go API’s base URL | `goFetch()` |
 | `AUTH_SESSION_IDLE_SECONDS` | `1800` | Session idle timeout |
 | `AUTH_SESSION_MAX_SECONDS` | `36000` | Absolute session lifetime |
@@ -369,21 +377,22 @@ Seven milestones, each ending in something you can click through. M7 is optional
 
 ### M2: Verify the Keycloak client
 
-- [ ] Confirm the two `127.0.0.1:3000` URIs from Configuration were added to `admin-ui`.
+- [x] Confirm the two `127.0.0.1:3000` URIs from Configuration were added to `admin-ui`.
 - [ ] Check the rest of `admin-ui` against the settings table in Configuration.
-- [ ] Open `https://keycloak.example.com/realms/Example/.well-known/openid-configuration` and confirm it loads.
-- [ ] Copy the client secret into `.env.local`.
-- [ ] Confirm `corp-idp` is the upstream identity provider’s alias under Identity providers in the `Example` realm.
+- [x] Open `https://keycloak.example.com/realms/Example/.well-known/openid-configuration` and confirm it loads.
+- [x] Turn on Client authentication on `admin-ui` (see Configuration for what it affects).
+- [x] Copy the client secret from the client’s Credentials tab into `KEYCLOAK_CLIENT_SECRET` in `.env.local`.
+- [x] Confirm the upstream identity provider’s alias under Identity providers in the `Example` realm: it is `corp-idp` (display name “Corporate SSO”), and the realm already sends sign-in there without the hint.
 
 ### M3: Sign-in and sessions
 
-- [ ] Write `lib/db.ts` (one shared `pg` Pool) and `lib/session-config.ts`.
-- [ ] Write `lib/auth.ts`: the shared pool, `emailAndPassword` off, the `session` block from Configuration, `genericOAuth` with `keycloak()` plus `authorizationUrlParams: { kc_idp_hint }`, and `nextCookies()`.
-- [ ] Add `app/api/auth/[...all]/route.ts` with `toNextJsHandler(auth)`.
-- [ ] Run the Better Auth CLI migration to create the tables.
-- [ ] Write `lib/auth-client.ts` and a login page that calls `authClient.signIn.social({ provider: "keycloak" })`.
-- [ ] Add a sign-out button that calls `authClient.signOut()`.
-- [ ] Sign in once; confirm a row each in `user`, `account` and `session`, and that `account.accountId` is Keycloak’s `sub`.
+- [x] Write `lib/db.ts` (one shared `pg` Pool) and `lib/session-config.ts`.
+- [x] Write `lib/auth.ts`: the shared pool, `emailAndPassword` off, the `session` block from Configuration, `genericOAuth` with `{ ...keycloak({ clientId, clientSecret, issuer, scopes: ["openid", "profile", "email", "admin-api"] }), authorizationUrlParams: { kc_idp_hint } }`, and `nextCookies()`. Spread the helper’s result: `keycloak()` does not pass `authorizationUrlParams` through. Leave `pkce` at its default (on).
+- [x] Add `app/api/auth/[...all]/route.ts` with `toNextJsHandler(auth)`.
+- [x] Create the tables with `pnpm auth:migrate` (`scripts/migrate.mts`). Better Auth 1.7 ships no CLI and `@better-auth/cli` is still at 1.4, so the script calls the installed version’s `getMigrations()`. It creates `user`, `session`, `account` and `verification`; Better Auth keeps sign-in state in `verification`.
+- [x] Write `lib/auth-client.ts` and a login page that calls `authClient.signIn.social({ provider: "keycloak" })`.
+- [x] Add a sign-out button that calls `authClient.signOut()`.
+- [x] Sign in once; confirm a row each in `user`, `account` and `session`, and that `account.accountId` is Keycloak’s `sub`.
 
 ### M4: Protected routes
 
