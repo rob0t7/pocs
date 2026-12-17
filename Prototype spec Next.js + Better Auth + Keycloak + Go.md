@@ -126,7 +126,7 @@ Environment variables (`.env.local`):
 
 All four lifetimes come from environment variables, so you can match them to the realm’s SSO Session Idle and SSO Session Max. Keep each at or below Keycloak’s value: if Keycloak’s session ends first, the next token refresh fails and the user is signed out anyway.
 
-Better Auth’s `session.expiresIn` is a sliding expiry: each request older than `updateAge` pushes it forward. That makes it the idle timeout. Better Auth has no absolute lifetime of its own, so `requireSession()` enforces the maximum from the session’s `createdAt`.
+Better Auth’s `session.expiresIn` is a sliding expiry: each request older than `updateAge` pushes it forward. That makes it the idle timeout. Keep `AUTH_SESSION_UPDATE_AGE_SECONDS` well below the idle timeout: at or above it, activity never extends the session, and the idle timeout becomes a fixed lifetime. Better Auth has no absolute lifetime of its own, so `requireSession()` enforces the maximum from the session’s `createdAt`.
 
 ```ts
 // lib/session-config.ts
@@ -425,11 +425,11 @@ Seven milestones, each ending in something you can click through. M7 is optional
 
 ### M6: Refresh, lifetimes and sign-out
 
-- [ ] Stay on `/accounts` past the realm’s access token lifespan; confirm calls still work and `account.accessTokenExpiresAt` moved forward (refresh).
-- [ ] Set `AUTH_SESSION_IDLE_SECONDS=120`, stay idle 3 minutes, and confirm the next page load goes to `/login`.
-- [ ] Set `AUTH_SESSION_MAX_SECONDS=300`, stay active past 5 minutes, and confirm the same.
-- [ ] Confirm sign-out lands on Keycloak’s end-session endpoint and back on `/login`.
-- [ ] Disable the user in Keycloak; confirm the next refresh fails and the app sends them to `/login`.
+- [x] Stay on `/accounts` past the realm’s access token lifespan (5 minutes); confirm calls still work and `account.accessTokenExpiresAt` moved forward (refresh). Keycloak also returns a new refresh token.
+- [x] Set `AUTH_SESSION_IDLE_SECONDS=120` (with `AUTH_SESSION_UPDATE_AGE_SECONDS=30`; see Session lifetimes), sign in again so the new session gets it, stay idle past 2 minutes, and confirm the next page load goes to `/login`.
+- [x] Set `AUTH_SESSION_MAX_SECONDS=300`, stay active past 5 minutes, and confirm the same; `requireSession()` also deletes the session row. To shorten the wait, move `session.createdAt` back, then wait past `AUTH_COOKIE_CACHE_SECONDS`, because the cookie cache holds the old `createdAt`.
+- [x] Confirm sign-out lands on Keycloak’s end-session endpoint and back on `/login`. To check the Keycloak session ended, send the old refresh token to the token endpoint: Keycloak answers `invalid_grant`, “Session not active”. Signing in again can still skip the password, because the upstream identity provider's session survives.
+- [x] Make the next refresh fail and confirm the app sends the user to `/login`. Disabling the user in Keycloak does it; so does setting `account.refreshToken` to a bad value and `accessTokenExpiresAt` to the past, which was the test run. The app session row stays until it expires; signing in again replaces the tokens.
 
 ### M7 (optional): Back-channel logout
 
