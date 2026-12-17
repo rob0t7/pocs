@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // The app's home is the accounts list.
+  async redirects() {
+    return [{ source: "/", destination: "/accounts", permanent: false }];
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

@@ -10,7 +10,7 @@ export function SignInButton() {
   async function signIn() {
     setPending(true);
     setError(null);
-    const { error } = await authClient.signIn.social({ provider: "keycloak", callbackURL: "/" });
+    const { error } = await authClient.signIn.social({ provider: "keycloak", callbackURL: "/accounts" });
     // On success the browser is already on its way to Keycloak.
     if (error) {
       setError(error.message ?? "Sign-in failed.");

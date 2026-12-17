@@ -13,7 +13,7 @@ In scope:
 - Sign-in through the `admin-ui` Keycloak client, sent straight to the upstream identity provider with `kc_idp_hint`.
 - A Postgres session store, run with Podman Compose, holding Better Auth’s `user`, `session`, `account` and `verification` tables only.
 - Configurable session idle and maximum lifetimes.
-- Protected pages, with an optimistic cookie check in the proxy (middleware) and a real session check on the server.
+- Protected pages, with an optimistic cookie check in the proxy (middleware) and a real session check on the server in every page and Server Action.
 - All four `/accounts` endpoints called from a Server Component, Server Actions and a client component (through a `/api/go/*` proxy route).
 - ETag and `If-Match` handling for the Go API’s optimistic locking, including a visible conflict on a stale write.
 - Automatic access token refresh and sign-out through Keycloak’s end-session endpoint.
@@ -50,7 +50,7 @@ The browser only ever holds a Better Auth session cookie. Better Auth keeps Keyc
 app/
   login/page.tsx                  # "Sign in" button
   (protected)/
-    layout.tsx                    # requireSession() for every page below
+    layout.tsx                    # shell and user menu; not the access check
     accounts/page.tsx             # Server Component → GET /accounts
     accounts/new/page.tsx         # form → createAccount() action
     accounts/[id]/page.tsx        # Server Component → GET /accounts/{id}, keeps the ETag
@@ -396,9 +396,9 @@ Seven milestones, each ending in something you can click through. M7 is optional
 
 ### M4: Protected routes
 
-- [ ] `proxy.ts`: redirect to `/login` when `getSessionCookie()` finds no cookie. Exclude `/login`, `/api/auth/*`, `/api/backchannel-logout` and static assets from the matcher.
-- [ ] `lib/session.ts`: `requireSession()` as in Configuration, including the maximum-lifetime check.
-- [ ] Call `requireSession()` in `app/(protected)/layout.tsx`, and at the top of every Server Action.
+- [x] `proxy.ts`: redirect to `/login` when `getSessionCookie()` finds no cookie. Exclude `/login`, `/api/auth/*`, `/api/backchannel-logout` and static assets from the matcher. `/` redirects to `/accounts` (`next.config.ts`).
+- [x] `lib/session.ts`: `requireSession()` as in Configuration, including the maximum-lifetime check.
+- [x] Call `requireSession()` in every protected page, inside its `<Suspense>` boundary, and at the top of every Server Action. A check in `app/(protected)/layout.tsx` alone doesn’t protect the pages below it: Next.js doesn’t re-run a layout on client navigation, and a layout doesn’t stop its child segments from rendering. The layout calls it only for the user menu. With Cache Components on, every session read must sit inside `<Suspense>`.
 
 ### M5: Calls to Go
 
