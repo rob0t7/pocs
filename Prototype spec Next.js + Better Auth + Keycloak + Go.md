@@ -111,12 +111,12 @@ Environment variables (`.env.local`):
 | --- | --- | --- |
 | `BETTER_AUTH_SECRET` | 32+ random characters | Better Auth cookie signing |
 | `BETTER_AUTH_URL` | `http://127.0.0.1:3000` | Better Auth base URL and callback |
-| `AUTH_DATABASE_URL` | `postgres://auth:auth@127.0.0.1:5432/auth` | Session store |
+| `AUTH_DATABASE_URL` | `postgres://auth:auth@127.0.0.1:5433/auth` | Session store |
 | `KEYCLOAK_ISSUER` | `https://keycloak.example.com/realms/Example` | Better Auth, logout token checks |
 | `KEYCLOAK_CLIENT_ID` | `admin-ui` | Better Auth, logout token checks |
 | `KEYCLOAK_CLIENT_SECRET` | From the client’s Credentials tab | Better Auth |
 | `KEYCLOAK_IDP_HINT` | `corp-idp` (the alias of the realm’s “Corporate SSO” identity provider) | Better Auth `kc_idp_hint` |
-| `GO_API_URL` | The Go API’s base URL | `goFetch()` |
+| `GO_API_URL` | `http://127.0.0.1:8080` (the Go compose stack) | `goFetch()` |
 | `AUTH_SESSION_IDLE_SECONDS` | `1800` | Session idle timeout |
 | `AUTH_SESSION_MAX_SECONDS` | `36000` | Absolute session lifetime |
 | `AUTH_SESSION_UPDATE_AGE_SECONDS` | `300` | How often activity extends the session |
@@ -174,7 +174,7 @@ services:
       POSTGRES_PASSWORD: auth
       POSTGRES_DB: auth
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"         # loopback only; the Go stack takes 5432
     volumes:
       - auth-db-data:/var/lib/postgresql/data
 
@@ -182,7 +182,18 @@ volumes:
   auth-db-data:
 ```
 
-Start it with `podman compose up -d` and stop it with `podman compose down`. The fully qualified image name avoids Podman’s registry prompt. If port 5432 is already taken locally, map another host port and update `AUTH_DATABASE_URL`.
+Start it with `podman compose up -d` and stop it with `podman compose down`. The fully qualified image name avoids Podman’s registry prompt. It listens on host port 5433, on loopback only, because the Go API’s own Postgres takes 5432. To use another port, change both the mapping and `AUTH_DATABASE_URL`.
+
+### Running the Go API locally
+
+The Go API runs from its own compose file in `go-api`: Postgres on `127.0.0.1:5432`, the API on `127.0.0.1:8080` and its probes on `127.0.0.1:8081`. Its `compose.yaml` falls back to placeholder Keycloak URLs, so put the real realm in `go-api/.env` (gitignored), which compose reads:
+
+```
+GOAPI_AUTH_ISSUER_URL=https://keycloak.example.com/realms/Example
+GOAPI_AUTH_JWKS_URL=https://keycloak.example.com/realms/Example/protocol/openid-connect/certs
+```
+
+Then run `make db-up` (`podman compose up --build -d`) there. `curl http://127.0.0.1:8081/readyz` answers 200, and `GET /accounts` answers 401 without a token.
 
 ## Go API contract
 
