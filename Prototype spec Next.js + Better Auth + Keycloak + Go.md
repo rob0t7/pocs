@@ -363,7 +363,6 @@ Seven milestones, each ending in something you can click through. M7 is optional
 
 ### M1: Scaffold
 
-- [ ] `npx create-next-app@latest` with TypeScript and the App Router.
 - [ ] Add `compose.yaml` from Configuration and run `podman compose up -d`.
 - [ ] Create `.env.local` with the variables from Configuration.
 - [ ] Install `better-auth`, `pg`, `jose` and `server-only`, and pin the `better-auth` version.
