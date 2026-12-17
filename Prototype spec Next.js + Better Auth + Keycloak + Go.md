@@ -241,14 +241,16 @@ export async function goFetch(path: string, init: RequestInit = {}) {
 // If-Match from a body's version (a list item): Go's ETag is the version, quoted.
 export const etagFromVersion = (version: number) => `"${version}"`;
 
-// app/(protected)/accounts/[id]/page.tsx
-export default async function AccountPage({ params }: { params: Promise<{ id: string }> }) {
+// app/(protected)/accounts/[id]/page.tsx (excerpt). With Cache Components on, awaiting params
+// and reading the session happen in a component inside <Suspense>, not in the page itself.
+async function AccountDetail({ params }: { params: PageProps<"/accounts/[id]">["params"] }) {
   const { id } = await params;
+  await requireSession();
   const res = await goFetch(`/accounts/${encodeURIComponent(id)}`);
   if (!res.ok) notFound();
   const account = await res.json();
   const etag = res.headers.get("etag") ?? "";
-  return <AccountDetail account={account} etag={etag} />; // renders <DeleteAccountForm id etag />
+  return <AccountView account={account} etag={etag} />; // renders <DeleteAccountForm id etag />
 }
 
 // app/(protected)/accounts/actions.ts
@@ -413,13 +415,13 @@ Seven milestones, each ending in something you can click through. M7 is optional
 
 ### M5: Calls to Go
 
-- [ ] Write `lib/go.ts`: `goFetch()` as in Go API contract.
-- [ ] `/accounts` (Server Component) lists `GET /accounts`.
-- [ ] `/accounts/[id]` (Server Component) shows `GET /accounts/{id}` and keeps its `ETag` for the delete form.
-- [ ] `/accounts/new` submits `createAccount()`, which calls `POST /accounts`, revalidates the list and opens the new account.
-- [ ] `deleteAccount()` calls `DELETE /accounts/{id}` with `If-Match`; a 412 shows the conflict message.
-- [ ] Add `app/api/go/[...path]/route.ts`: path allowlist, `Origin` check on writes, ETag headers passed both ways.
-- [ ] `/client-demo` fetches `/api/go/accounts` from a client component, then refetches one account with `If-None-Match` and shows the 304.
+- [x] Write `lib/go.ts`: `goFetch()` as in Go API contract. Its token comes from `auth.api.getAccessToken()`, which refreshes an expired token. In Better Auth 1.7 that call takes the Better Auth account’s `id` (`{ accountId }`), not `providerId`, so look the Keycloak account up with `auth.api.listUserAccounts()` first.
+- [x] `/accounts` (Server Component) lists `GET /accounts`.
+- [x] `/accounts/[id]` (Server Component) shows `GET /accounts/{id}` and keeps its `ETag` for the delete form.
+- [x] `/accounts/new` submits `createAccount()`, which calls `POST /accounts`, revalidates the list and opens the new account.
+- [x] `deleteAccount()` calls `DELETE /accounts/{id}` with `If-Match`; a 412 shows the conflict message. The Go API has no update endpoint, so to test a stale ETag, bump the account’s `version` in the Go database (`update accounts set version = version + 1 where id = …`) while its page is open.
+- [x] Add `app/api/go/[...path]/route.ts`: path allowlist, `Origin` check on writes, ETag headers passed both ways.
+- [x] `/client-demo` fetches `/api/go/accounts` from a client component, then refetches one account with `If-None-Match` and shows the 304.
 
 ### M6: Refresh, lifetimes and sign-out
 

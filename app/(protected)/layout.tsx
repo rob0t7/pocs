@@ -10,9 +10,13 @@ export default function ProtectedLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="flex flex-1 flex-col">
       <header className="flex items-center justify-between border-b px-8 py-4">
-        <Link href="/accounts" className="font-semibold">
-          Prototype
-        </Link>
+        <nav className="flex items-center gap-6">
+          <Link href="/accounts" className="font-semibold">
+            Prototype
+          </Link>
+          <Link href="/accounts">Accounts</Link>
+          <Link href="/client-demo">Client demo</Link>
+        </nav>
         <Suspense fallback={<span className="text-zinc-500">…</span>}>
           <UserMenu />
         </Suspense>
