@@ -339,6 +339,7 @@ export async function POST(req: Request) {
   const token = form.get("logout_token");
   if (typeof token !== "string") return reply(400);
 
+  let sub: string;
   try {
     const { payload } = await jwtVerify(token, jwks, {
       issuer,
@@ -348,17 +349,19 @@ export async function POST(req: Request) {
     const events = payload.events as Record<string, unknown> | undefined;
     if (!events || !(EVENT in events)) return reply(400);
     if ("nonce" in payload || !payload.sub) return reply(400);
-
-    await pool.query(
-      `DELETE FROM "session" WHERE "userId" IN (
-         SELECT "userId" FROM "account"
-         WHERE "providerId" = 'keycloak' AND "accountId" = $1)`,
-      [payload.sub],
-    );
-    return reply(200);
+    sub = payload.sub;
   } catch {
     return reply(400);
   }
+
+  // Outside the try: a database failure is a 500, not an invalid token.
+  await pool.query(
+    `DELETE FROM "session" WHERE "userId" IN (
+       SELECT "userId" FROM "account"
+       WHERE "providerId" = 'keycloak' AND "accountId" = $1)`,
+    [sub],
+  );
+  return reply(200);
 }
 ```
 
@@ -433,7 +436,7 @@ Seven milestones, each ending in something you can click through. M7 is optional
 
 ### M7 (optional): Back-channel logout
 
-- [ ] Add `app/api/backchannel-logout/route.ts` from Back-channel logout.
+- [x] Add `app/api/backchannel-logout/route.ts` from Back-channel logout. A database failure answers 500, not 400, so Keycloak sees that the logout didn’t happen. Checked locally: `GET` is 405, and a missing, malformed or forged-signature token is 400 and deletes nothing. A fresh Keycloak ID token passes the signature, issuer, audience and age checks, then is 400 for lacking the logout event.
 - [ ] Run the app on a dev host or HTTPS tunnel that Keycloak can reach.
 - [ ] Set the Backchannel logout URL on `admin-ui` to that host, or ask a realm admin to.
 - [ ] Run the four test steps under Back-channel logout.
